@@ -88,6 +88,13 @@ public enum PushPilot {
     /// Sets attributes declared for the app in the dashboard. Values: String, Bool, a number, Date, or nil to remove.
     public static func setAttributes(_ attributes: [String: Any?]) { run { $0.setAttributes(attributes) } }
 
+    /// Records a custom event such as `order_placed`. Names are snake_case, at most 40 characters; property values
+    /// are String, Bool or a number (a numeric `value` is summed in rollups). Events are kept on the device and sent
+    /// in batches; new names appear in the dashboard on first use.
+    public static func track(_ name: String, properties: [String: Any?] = [:]) {
+        run { $0.trackEvent(name, properties: properties) }
+    }
+
     /// Replaces this installation's topics.
     public static func setTopics(_ topics: [String]) { run { $0.setTopics(topics) } }
 

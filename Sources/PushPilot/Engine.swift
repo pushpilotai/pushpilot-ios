@@ -68,6 +68,8 @@ struct State: Codable, Equatable {
     var liveStarted: [String]?
     /// In-app message events (IN-APP-SDK.md section 7) not yet accepted by the server, oldest first.
     var inAppEvents: [[String: JSONValue]]?
+    /// Custom events from `track` not yet accepted by the server, oldest first.
+    var customEvents: [[String: JSONValue]]?
 }
 
 /// The sync engine. Not thread-safe: every method runs on the SDK's serial queue.
@@ -219,6 +221,33 @@ final class Engine {
         requestSync()
     }
 
+    /// Queues a custom event such as `order_placed` for `track`. Names are snake_case, at most 40 characters;
+    /// property values must be String, Bool or a number (others are dropped). Each event carries its own time
+    /// and a random idempotency key, so a retried batch is never counted twice. Not a setter: it does not end
+    /// the hold after `forget()`.
+    func trackEvent(_ name: String, properties: [String: Any?]) {
+        guard name.range(of: #"\A[a-z][a-z0-9_]{0,39}\z"#, options: .regularExpression) != nil else {
+            return log.error("track ignored \(name, privacy: .public): names are snake_case, at most 40 characters")
+        }
+        var props: [String: JSONValue] = [:]
+        for (key, value) in properties {
+            guard !(value is Date), let json = JSONValue.attribute(value), json != .null else {
+                log.error("track \(name, privacy: .public) skipped \(key, privacy: .public): use String, Bool or a number")
+                continue
+            }
+            props[key] = json
+        }
+        let event: [String: JSONValue] = [
+            "name": .string(name),
+            "properties": .object(props),
+            "occurred_at": .string(ISO8601DateFormatter().string(from: clock.now)),
+            "idempotency_key": .string(UUID().uuidString.lowercased()),
+        ]
+        state.customEvents = Array(((state.customEvents ?? []) + [event]).suffix(Self.maxQueuedEvents))
+        save()
+        requestSync()
+    }
+
     /// Adds one event to the queue on disk and asks for a send.
     private func queueEvent(_ type: String, notificationId: String, buttonId: String?) {
         var event: [String: JSONValue] = [
@@ -309,6 +338,21 @@ final class Engine {
                 flush()
             }
         }
+        // Custom events need a registered installation, so they wait for the first register to settle.
+        if let events = state.customEvents, !events.isEmpty, state.lastSent?["installation_id"] == .string(installationId) {
+            let batch = Array(events.prefix(Self.eventsPerRequest))
+            let body: [String: JSONValue] = ["installation_id": .string(installationId), "events": .array(batch.map(JSONValue.object))]
+            // Same as events: accepted or rejected (4xx), the batch is done; 429, 5xx and network errors retry it.
+            return post("track", body) { [self] reply in
+                struct Reply: Decodable { let warnings: [String]? }
+                if let reply, let warnings = (try? JSONDecoder().decode(Reply.self, from: reply))?.warnings {
+                    for warning in warnings { log.warning("Server: \(warning, privacy: .public)") }
+                }
+                state.customEvents?.removeAll { batch.contains($0) }
+                save()
+                flush()
+            }
+        }
         device.collect { [self] fields in
             let payload = payload(fields)
             let fresh = state.lastSentAt.map { clock.now.timeIntervalSince($0) < Self.staleAfter } ?? false
@@ -360,6 +404,8 @@ final class Engine {
         state.lastSent = sent
         state.lastSentAt = clock.now
         save()
+        // Custom events queued before the first register can go now.
+        if state.customEvents?.isEmpty == false { again = true }
         finish()
     }
 

@@ -212,6 +212,7 @@ All `PushPilot` methods are static, callable from any thread, and return at once
 | `setPushToken(_:)` | Takes the `Data` from `didRegisterForRemoteNotificationsWithDeviceToken` as is and syncs it. Pass `nil` to clear it; the device then stops receiving pushes. |
 | `setExternalUserId(_:)` | Links the installation to your own user id (1–255 characters). A push to that id reaches all of the user's installations. |
 | `setAttributes(_:)` | Sets custom attributes, e.g. `["plan": "pro", "trial_ends": date]`. Values are `String`, `Bool`, a number, `Date` (sent as ISO 8601) or `nil` to remove. Only attributes declared for the app in the dashboard are stored; others are dropped by the server with a logged warning. |
+| `track(_:properties:)` | Records a custom event such as `track("order_placed", properties: ["value": 499.5, "sku": "A1"])`. Names are snake_case, at most 40 characters (`^[a-z][a-z0-9_]{0,39}$`); property values must be `String`, `Bool` or a number (others, including `nil` and `Date`, are dropped with a log message), and a numeric `value` is summed in rollups. New names are registered on first use (up to 100 per app, 20 properties each) and appear on the dashboard. Events are kept on the device and sent in batches. |
 | `setTopics(_:)` | Replaces the installation's topics. Names are 1–255 letters, digits or `-_.~%`; invalid names are dropped with a log message, the rest are de-duplicated and sorted, and only the first 100 are kept. |
 | `logout()` | Clears the external user id. The installation stays registered and keeps receiving pushes. |
 | `forget()` | Deletes this installation from PushPilot and clears everything the SDK stored. The SDK starts over with a new installation id, which is registered only after your next PushPilot call (any setter) or the next app launch. To stop pushes on the device as well, also call `UIApplication.shared.unregisterForRemoteNotifications()`. |
@@ -230,7 +231,7 @@ Invalid values (an empty user id, an unsupported attribute type, a bad topic nam
 
 ## What the SDK sends, and when
 
-Every request goes to `POST {baseUrl}/api/sdk/v1/register/`, `/sync/`, `/forget/`, `/events/` or `/in-app/events/`, or `GET /in-app/?installation_id=…`, over HTTPS, authenticated with your public SDK key in the `X-SDK-Key` header.
+Every request goes to `POST {baseUrl}/api/sdk/v1/register/`, `/sync/`, `/forget/`, `/events/`, `/in-app/events/`, `/live/token/` or `/track/`, or `GET /in-app/?installation_id=…`, over HTTPS, authenticated with your public SDK key in the `X-SDK-Key` header.
 
 | Field | Value | Source |
 |---|---|---|
@@ -264,7 +265,9 @@ Every request goes to `POST {baseUrl}/api/sdk/v1/register/`, `/sync/`, `/forget/
 
 Each live activity's update token goes to `/live/token/` as `{"installation_id", "activity_id", "token"}`, retried like events.
 
-Only taps and live activity starts and removals are tracked. Swiping a push away is not, and delivery is not either (reporting it would need an App Group shared between the app and the extension, which is not done yet). Nothing else is sent: no IDFA, IDFV, hardware identifier, location, email, phone, or other usage. The Notification Service Extension helper sends nothing to PushPilot; it only downloads the image URL in the push and registers the button category on the device.
+**Custom events** from `track` go to `/track/` as `{"installation_id": ..., "events": [...]}`, at most 100 per request, each with `name`, `properties`, `occurred_at` (RFC 3339 in UTC) and a random `idempotency_key`, so a retried batch is never counted twice. They are sent after the delivery, click and in-app events, and only once the installation is registered; retries, dropping on other `4xx` and the 500-event cap are the same as for events. Warnings in the server's answer (`{"accepted": n, "warnings": [...]}`) are logged.
+
+Only taps and live activity starts and removals are tracked. Swiping a push away is not, and delivery is not either (reporting it would need an App Group shared between the app and the extension, which is not done yet). Nothing else is sent: no IDFA, IDFV, hardware identifier, location, email, phone, or other usage beyond the custom events your app passes to `track`. The Notification Service Extension helper sends nothing to PushPilot; it only downloads the image URL in the push and registers the button category on the device.
 
 When:
 
@@ -286,6 +289,7 @@ Both libraries ship a `PrivacyInfo.xcprivacy` manifest that Xcode merges into yo
 - **Identifiers › Device ID**: collected, used for *App Functionality*, linked to the user (when you set an external user id), not used for tracking.
 - **Identifiers › User ID**: collected only if you call `setExternalUserId`; *App Functionality*, linked to the user, not used for tracking.
 - **Usage Data › Product Interaction**: taps on notifications, their buttons and live activities, whether live activities appeared or were removed, and in-app messages shown, tapped or dismissed; *Analytics*, linked to the user (through the installation), not used for tracking.
+- Anything you send as **custom events** with `track` (for example purchases or in-app actions): declare it under the matching Apple category yourself.
 - Anything you put in **custom attributes**: declare it under the matching Apple category yourself, as only your app knows what it contains.
 
 The extension helper collects no data. PushPilot does not track users across apps, so no App Tracking Transparency prompt is needed for it. Neither library uses any of Apple's required-reason APIs (state is a file, not `UserDefaults`).
