@@ -12,7 +12,7 @@ Swift package that registers your app's installation with PushPilot and forwards
 In Xcode choose **File › Add Package Dependencies…**, enter `https://github.com/pushpilotai/pushpilot-ios`, add the `PushPilot` library to your app target and, if you want images or buttons, the `PushPilotNotificationService` library to your Notification Service Extension target. In a `Package.swift`:
 
 ```swift
-.package(url: "https://github.com/pushpilotai/pushpilot-ios", from: "2.2.0")
+.package(url: "https://github.com/pushpilotai/pushpilot-ios", from: "2.3.0")
 // app target:
 .product(name: "PushPilot", package: "pushpilot-ios")
 // Notification Service Extension target:
