@@ -94,9 +94,50 @@ public struct PushPilotLiveAttributes: ActivityAttributes {
     public let accent: String?
     public let fields: [LiveField]
     public let layout: LiveJSON
+    /// The compact `z` the activity arrived with (contract version 3), written back unchanged:
+    /// ActivityKit re-encodes attributes and counts their size against Apple's 4 KB limit.
+    private let z: String?
 
     enum CodingKeys: String, CodingKey {
-        case activityId = "activity_id", notificationId = "notification_id", name, url, accent, fields, layout
+        case activityId = "activity_id", notificationId = "notification_id", name, url, accent, fields, layout, z
+    }
+
+    /// Decodes the compact form (`z`) or the older one (`fields` and `layout`); a broken `z` throws
+    /// like any malformed attributes, so iOS does not start the activity.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        activityId = try c.decode(String.self, forKey: .activityId)
+        notificationId = try c.decode(String.self, forKey: .notificationId)
+        name = try c.decodeIfPresent(String.self, forKey: .name)
+        url = try c.decodeIfPresent(String.self, forKey: .url)
+        accent = try c.decodeIfPresent(String.self, forKey: .accent)
+        z = try c.decodeIfPresent(String.self, forKey: .z)
+        if let z {
+            do {
+                (fields, layout) = try LiveCompact.decode(z)
+            } catch {
+                throw DecodingError.dataCorruptedError(forKey: .z, in: c, debugDescription: "Unreadable compact attributes: \(error)")
+            }
+        } else {
+            fields = try c.decode([LiveField].self, forKey: .fields)
+            layout = try c.decode(LiveJSON.self, forKey: .layout)
+        }
+    }
+
+    /// Encodes `z` when the activity arrived compact, else `fields` and `layout` as before.
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(activityId, forKey: .activityId)
+        try c.encode(notificationId, forKey: .notificationId)
+        try c.encodeIfPresent(name, forKey: .name)
+        try c.encodeIfPresent(url, forKey: .url)
+        try c.encodeIfPresent(accent, forKey: .accent)
+        if let z {
+            try c.encode(z, forKey: .z)
+        } else {
+            try c.encode(fields, forKey: .fields)
+            try c.encode(layout, forKey: .layout)
+        }
     }
 
     /// Attributes for a preview or a test.
@@ -109,6 +150,54 @@ public struct PushPilotLiveAttributes: ActivityAttributes {
         self.accent = accent
         self.fields = fields
         self.layout = layout
+        self.z = nil
     }
 }
 #endif
+
+/// The compact start format (LIVE.md "Compact start format (contract version 3)").
+enum LiveCompact {
+    /// The inflated `z`: `fields` with long keys, `layout` with short ones.
+    private struct Blob: Decodable {
+        let fields: [LiveField]
+        let layout: LiveJSON
+    }
+
+    /// Short code to long key, and short code to long block type.
+    private static let longKeys = Dictionary(uniqueKeysWithValues: LiveKeys.keys.map { ($1, $0) })
+    private static let longTypes = Dictionary(uniqueKeysWithValues: LiveKeys.types.map { ($1, $0) })
+
+    /// Reads `z`: base64, then raw deflate, then JSON, then the layout's keys expanded.
+    static func decode(_ z: String) throws -> ([LiveField], LiveJSON) {
+        guard let packed = Data(base64Encoded: z) else { throw CocoaError(.coderReadCorrupt) }
+        // Foundation's `.zlib` is raw deflate (RFC 1951), with no zlib header, as the contract sends.
+        let text = try (packed as NSData).decompressed(using: .zlib) as Data
+        let blob = try JSONDecoder().decode(Blob.self, from: text)
+        return (blob.fields, expand(blob.layout))
+    }
+
+    /// Expands short keys and `type` values to long ones; unknown ones pass through, and the
+    /// names directly under `defs` and an object `colors` stay as the user wrote them.
+    static func expand(_ value: LiveJSON) -> LiveJSON {
+        switch value {
+        case .array(let items):
+            return .array(items.map(expand))
+        case .object(let object):
+            var out: [String: LiveJSON] = [:]
+            for (short, child) in object {
+                let key = longKeys[short] ?? short
+                switch child {
+                case .object(let names) where LiveKeys.keepNamesUnder.contains(key):
+                    out[key] = .object(names.mapValues(expand))
+                case .string(let type) where key == "type":
+                    out[key] = .string(longTypes[type] ?? type)
+                default:
+                    out[key] = expand(child)
+                }
+            }
+            return .object(out)
+        default:
+            return value
+        }
+    }
+}
