@@ -16,6 +16,6 @@ let package = Package(
         .target(name: "PushPilotNotificationService", resources: [.copy("PrivacyInfo.xcprivacy")]),
         .target(name: "PushPilotLive"),
         .testTarget(name: "PushPilotTests", dependencies: ["PushPilot", "PushPilotNotificationService", "PushPilotLive"],
-                    resources: [.copy("Resources/designs")]),
+                    resources: [.copy("Resources/designs"), .copy("Resources/live-compact-vectors.json")]),
     ]
 )
