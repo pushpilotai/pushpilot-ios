@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.4.0 (unreleased)
+## 2.4.0 (2026-11-28)
 
 - Live activities read the compact start format (contract version 3), which PushPilot sends to SDK 2.4.0 and later: `attributes.z`, base64 of raw deflate of `{"fields", "layout"}` with the layout's keys shortened by the key table copied from `backend-rust/src/live/live-keys.json`. It keeps large designs under Apple's 4 KB start push limit. `PushPilotLiveAttributes` still exposes `fields` and `layout` expanded, and writes `z` back unchanged when ActivityKit stores the attributes. Starts in the older form (`fields` and `layout`, as sent to earlier SDKs) still decode. A `z` that cannot be read fails decoding like any malformed attributes, so iOS does not start that activity.
 - `PushPilot.sdkVersion` is `2.4.0`; the server sends the compact form from this version.
