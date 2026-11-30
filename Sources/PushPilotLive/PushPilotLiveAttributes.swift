@@ -67,11 +67,18 @@ public struct LiveField: Codable, Hashable {
 public struct LiveState: Codable, Hashable {
     public var title: String
     public var fields: [String: LiveJSON]
+    /// When the activity ended, in Unix seconds; only on an end that keeps the card on screen.
+    public var endedAt: Double?
+
+    enum CodingKeys: String, CodingKey {
+        case title, fields, endedAt = "ended_at"
+    }
 
     /// A state; used by previews and tests.
-    public init(title: String, fields: [String: LiveJSON] = [:]) {
+    public init(title: String, fields: [String: LiveJSON] = [:], endedAt: Double? = nil) {
         self.title = title
         self.fields = fields
+        self.endedAt = endedAt
     }
 }
 

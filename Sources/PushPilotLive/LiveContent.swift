@@ -63,6 +63,14 @@ public struct LiveContent {
     /// A number field, or nil.
     public func number(_ name: String?) -> Double? { name.flatMap { state.fields[$0]?.number } }
 
+    /// When the activity ended, or nil while it runs: timers and timed progress stop here.
+    public var endedAt: Date? { state.endedAt.map { Date(timeIntervalSince1970: $0) } }
+
+    /// The stretch of time a timer stopped at `end` shows: what was left until `date`, or (`up`) what had passed since it.
+    static func stopped(at end: Date, _ date: Date, up: Bool) -> Range<Date> {
+        up ? min(date, end)..<end : end..<max(date, end)
+    }
+
     /// A time field as a date, or nil.
     public func date(_ name: String?) -> Date? { number(name).map { Date(timeIntervalSince1970: $0) } }
 

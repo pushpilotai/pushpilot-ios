@@ -105,6 +105,16 @@ extension PushPilotLiveBlock {
         }
     }
 
+    /// The system's progress between two times, running by itself until the activity ends.
+    @ViewBuilder
+    func timedProgress(_ b: LiveJSON, _ times: ClosedRange<Date>) -> some View {
+        if let end = content.endedAt {
+            ProgressView(value: content.fraction(b, now: end))
+        } else {
+            ProgressView(timerInterval: times, countsDown: false) { EmptyView() } currentValueLabel: { EmptyView() }
+        }
+    }
+
     /// A bar at the field's value with its `segments`, `points` and `tracker`, or running by itself between
     /// two times.
     @ViewBuilder
@@ -112,7 +122,7 @@ extension PushPilotLiveBlock {
         let tint = color(b["color"]?.string ?? "accent") ?? .accentColor
         if let from = content.date(b["from"]?.string), let to = content.date(b["to"]?.string), to > from {
             // shortcut: a bar that runs by itself is the system's, without segments, points or tracker; iOS cannot animate a custom one.
-            ProgressView(timerInterval: from...to, countsDown: false) { EmptyView() } currentValueLabel: { EmptyView() }.tint(tint)
+            timedProgress(b, from...to).tint(tint)
         } else {
             let value = content.fraction(b)
             let segments = Int(min(max(b["segments"]?.number ?? 1, 1), 10))

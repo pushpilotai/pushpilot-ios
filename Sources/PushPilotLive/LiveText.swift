@@ -33,29 +33,44 @@ extension PushPilotLiveBlock {
     @ViewBuilder
     func timer(_ b: LiveJSON) -> some View {
         if let date = content.date(b["field"]?.string) {
-            timerText(b, until: date)
+            // A stopped timer keeps the room the running one takes, so the card does not shift when it ends.
+            ZStack(alignment: Alignment(horizontal: b["align"]?.string == "center" ? .center : b["align"]?.string == "trailing" ? .trailing : .leading, vertical: .center)) {
+                timerText(b, until: date, stopped: nil).opacity(content.endedAt == nil ? 1 : 0).accessibilityHidden(content.endedAt != nil)
+                if let end = content.endedAt { timerText(b, until: date, stopped: end) }
+            }
                 .foregroundColor(color(b["color"]?.string))
                 .multilineTextAlignment(textAlignment(b))
                 .lineLimit(1)
         }
     }
 
-    /// The running text of a timer in its `format`, with its font and tracking; digits are always of equal width.
-    private func timerText(_ b: LiveJSON, until date: Date) -> Text {
+    /// The text of a timer in its `format`, running or stopped at a time, with its font and tracking; digits
+    /// are always of equal width.
+    private func timerText(_ b: LiveJSON, until date: Date, stopped: Date?) -> Text {
         let size = b["size"]?.number, style = b["style"]?.string
+        let up = b["mode"]?.string == "up"
         var text: Text
-        if let units = Self.timerUnits(b["format"]?.string) {
+        if let end = stopped {
+            let left = LiveContent.stopped(at: end, date, up: up)
+            if let units = Self.timerUnits(b["format"]?.string) {
+                text = Text(left.formatted(.components(style: units.count > 1 ? .narrow : .abbreviated, fields: Set(units))))
+            } else {
+                // Plain text: the system timer's `pauseTime` kept counting down when it was the interval's start.
+                let seconds = Duration.seconds(left.upperBound.timeIntervalSince(left.lowerBound).rounded())
+                text = Text(seconds.formatted(.time(pattern: seconds >= .seconds(3600) ? .hourMinuteSecond : .minuteSecond)))
+            }
+        } else if let units = Self.timerUnits(b["format"]?.string) {
             if #available(iOS 18.0, *) {
                 // A live duration runs by itself; narrow reads "2h 14m" and "1d 22h", abbreviated "25 min" and "42 secs".
                 let style: Date.ComponentsFormatStyle.Style = units.count > 1 ? .narrow : .abbreviated
-                let range: TimeDataSource<Range<Date>> = b["mode"]?.string == "up" ? .dateRange(startingAt: date) : .dateRange(endingAt: date)
+                let range: TimeDataSource<Range<Date>> = up ? .dateRange(startingAt: date) : .dateRange(endingAt: date)
                 text = Text(range, format: .components(style: style, fields: Set(units)))
             } else {
                 // shortcut: before iOS 18 the system's relative style is the only self-running unit text; it may add a smaller unit.
                 text = Text(date, style: .relative)
             }
         } else {
-            text = b["mode"]?.string == "up" ? Text(date, style: .timer) : Text(timerInterval: Date()...max(date, Date()), countsDown: true)
+            text = up ? Text(date, style: .timer) : Text(timerInterval: Date()...max(date, Date()), countsDown: true)
         }
         text = text.font(font(style: style, size: size, weight: b["weight"]?.string, italic: b["italic"] == .bool(true), mono: true))
         if let em = b["tracking"]?.number { text = text.tracking(CGFloat(em) * fontSize(style: style, size: size)) }

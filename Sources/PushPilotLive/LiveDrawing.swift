@@ -39,7 +39,7 @@ extension PushPilotLiveBlock {
             // shortcut: the system's circular progress keeps only `color` (its own width); draw it ourselves if a later iOS can animate a custom one.
             ZStack {
                 if let track = color(b["track"]?.string) { Circle().strokeBorder(track, lineWidth: CGFloat(b["width"]?.number ?? 4)) }
-                ProgressView(timerInterval: from...to, countsDown: false) { EmptyView() } currentValueLabel: { EmptyView() }
+                timedProgress(b, from...to)
                     .progressViewStyle(.circular).tint(tint)
             }
             .aspectRatio(1, contentMode: .fit)
