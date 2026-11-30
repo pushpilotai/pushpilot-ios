@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.5.0 (2026-11-30)
 
 - Live activities: a card kept on screen after its activity ended stops its timers and timed progress where the activity ended, from `content-state.ended_at`, which PushPilot sends with an end that keeps the card.
 
